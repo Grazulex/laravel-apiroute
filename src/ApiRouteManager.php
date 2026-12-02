@@ -8,6 +8,7 @@ use Closure;
 use Grazulex\ApiRoute\Contracts\VersionResolverInterface;
 use Grazulex\ApiRoute\Events\VersionCreated;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
@@ -132,6 +133,26 @@ class ApiRouteManager
         $definition = $resolver->resolve($request);
 
         return $definition?->name();
+    }
+
+    /**
+     * Get the version that registered the route matched by the request.
+     *
+     * Under the header, query and accept strategies the requested version is
+     * chosen by the client and may differ from the version owning the route
+     * that actually runs; lifecycle rules must also apply to the latter.
+     */
+    public function routeVersion(Request $request): ?VersionDefinition
+    {
+        $route = $request->route();
+
+        if (! $route instanceof RoutingRoute) {
+            return null;
+        }
+
+        $name = $route->getAction(self::ROUTE_VERSION_KEY);
+
+        return is_string($name) ? $this->getVersion($name) : null;
     }
 
     /**

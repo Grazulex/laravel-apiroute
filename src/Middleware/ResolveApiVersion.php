@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Grazulex\ApiRoute\Middleware;
 
 use Closure;
+use Grazulex\ApiRoute\ApiRouteManager;
 use Grazulex\ApiRoute\Contracts\VersionResolverInterface;
 use Grazulex\ApiRoute\Events\DeprecatedVersionAccessed;
 use Grazulex\ApiRoute\Exceptions\VersionNotFoundException;
@@ -16,10 +17,15 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ResolveApiVersion
 {
+    private readonly ApiRouteManager $manager;
+
     public function __construct(
         private readonly VersionResolverInterface $resolver,
-        private readonly ApiVersionContext $context
-    ) {}
+        private readonly ApiVersionContext $context,
+        ?ApiRouteManager $manager = null
+    ) {
+        $this->manager = $manager ?? app(ApiRouteManager::class);
+    }
 
     /**
      * @param  Closure(Request): Response  $next
@@ -48,8 +54,19 @@ class ResolveApiVersion
         /** @var string $sunsetAction */
         $sunsetAction = config('apiroute.sunset.action', 'reject');
 
-        if ($version->isSunset() && $sunsetAction === 'reject') {
-            throw new VersionSunsetException($version);
+        if ($sunsetAction === 'reject') {
+            if ($version->isSunset()) {
+                throw new VersionSunsetException($version);
+            }
+
+            // The requested version is a client choice: the version that owns
+            // the matched route must not be sunset either (header, query and
+            // accept strategies, or version names not detected in the URI).
+            $routeVersion = $this->manager->routeVersion($request);
+
+            if ($routeVersion instanceof VersionDefinition && $routeVersion->isSunset()) {
+                throw new VersionSunsetException($routeVersion);
+            }
         }
 
         // 6. Dispatch event if deprecated version
