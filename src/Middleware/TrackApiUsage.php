@@ -11,6 +11,7 @@ use Grazulex\ApiRoute\Contracts\VersionTrackerInterface;
 use Grazulex\ApiRoute\Tracking\ConsumerHasher;
 use Grazulex\ApiRoute\VersionDefinition;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Symfony\Component\HttpFoundation\Response;
 
 class TrackApiUsage
@@ -32,7 +33,11 @@ class TrackApiUsage
         if ($version !== null) {
             // Extract primitive values before dispatch to avoid serialization issues
             // The request contains VersionDefinition with Closure properties that cannot be serialized
-            $endpoint = $request->path();
+            // The route template (api/v1/users/{id}) rather than the raw path:
+            // a bounded set of values, and no path parameter (ids, tokens,
+            // e-mail addresses) is persisted.
+            $route = $request->route();
+            $endpoint = $route instanceof Route ? $route->uri() : $request->path();
             $method = $request->method();
             $statusCode = $response->getStatusCode();
 
