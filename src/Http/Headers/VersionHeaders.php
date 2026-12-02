@@ -85,8 +85,10 @@ class VersionHeaders
                 1
             );
 
+            // Always relative to the application root: a request path such as
+            // "https://other.host/v1" must not turn into an absolute URL.
             if ($successorPath !== null && $successorPath !== $currentPath) {
-                return url($successorPath);
+                return url('/' . ltrim($successorPath, '/'));
             }
         }
 

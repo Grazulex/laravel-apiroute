@@ -56,3 +56,13 @@ test('returns 404 for non-existent version', function (): void {
 
     $response->assertNotFound();
 });
+
+test('an array version query parameter is ignored instead of failing', function (): void {
+    config(['apiroute.strategy' => 'query']);
+
+    ApiRoute::version('v1', function (): void {
+        Route::get('users', fn () => response()->json(['version' => 'v1']));
+    });
+
+    $this->get('/api/users?api_version[]=v1')->assertOk()->assertHeader('X-API-Version', 'v1');
+});
