@@ -7,6 +7,7 @@ namespace Grazulex\ApiRoute;
 use Carbon\Carbon;
 use Closure;
 use Grazulex\ApiRoute\Support\VersionStatus;
+use Illuminate\Routing\Router;
 
 class VersionDefinition
 {
@@ -26,6 +27,8 @@ class VersionDefinition
     private array|string $middlewares = [];
 
     private ?string $routeName = null;
+
+    private bool $routesRegistered = false;
 
     /**
      * @param  Closure(): void  $routes
@@ -202,7 +205,47 @@ class VersionDefinition
     {
         $this->middlewares = $middleware;
 
+        // Routes are registered as soon as the version is declared, so
+        // middleware set afterwards (fluent declaration) must be added to
+        // the routes that already exist, otherwise it would never run.
+        if ($this->routesRegistered) {
+            $this->applyMiddlewareToRegisteredRoutes((array) $middleware);
+        }
+
         return $this;
+    }
+
+    /**
+     * @internal called by ApiRouteManager once the routes of this version are registered
+     */
+    public function markRoutesRegistered(): void
+    {
+        $this->routesRegistered = true;
+    }
+
+    /**
+     * @param  array<string>  $middleware
+     */
+    private function applyMiddlewareToRegisteredRoutes(array $middleware): void
+    {
+        if ($middleware === []) {
+            return;
+        }
+
+        /** @var Router $router */
+        $router = app('router');
+
+        foreach ($router->getRoutes()->getRoutes() as $route) {
+            if ($route->getAction(ApiRouteManager::ROUTE_VERSION_KEY) !== $this->name) {
+                continue;
+            }
+
+            $missing = array_values(array_diff($middleware, $route->middleware()));
+
+            if ($missing !== []) {
+                $route->middleware($missing);
+            }
+        }
     }
 
     public function name_(string $name): self

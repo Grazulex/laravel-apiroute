@@ -14,6 +14,11 @@ use Illuminate\Support\Str;
 
 class ApiRouteManager
 {
+    /**
+     * Route action key holding the name of the version that registered the route.
+     */
+    public const ROUTE_VERSION_KEY = 'apiroute_version';
+
     /** @var Collection<string, VersionDefinition> */
     private Collection $versions;
 
@@ -221,12 +226,18 @@ class ApiRouteManager
      */
     private function registerRoutesForDomain(VersionDefinition $definition, string $prefix, ?string $domain, bool $isPrimaryDomain = true): void
     {
-        $routeGroup = Route::prefix($prefix)
-            ->middleware($this->getMiddleware($definition));
+        // The owning version is stored on every route so that lifecycle rules
+        // (sunset, rate limit) and middleware added later can be applied to
+        // the version that really handles the request.
+        $attributes = [
+            'prefix' => $prefix,
+            'middleware' => $this->getMiddleware($definition),
+            self::ROUTE_VERSION_KEY => $definition->name(),
+        ];
 
         // Apply domain if configured (for subdomain-based routing)
         if ($domain !== null && $domain !== '') {
-            $routeGroup->domain($domain);
+            $attributes['domain'] = $domain;
         }
 
         // Apply route name prefix if defined
@@ -240,10 +251,12 @@ class ApiRouteManager
         }
 
         if ($routeName !== null) {
-            $routeGroup->name($routeName);
+            $attributes['as'] = $routeName;
         }
 
-        $routeGroup->group($definition->routes());
+        Route::group($attributes, $definition->routes());
+
+        $definition->markRoutesRegistered();
     }
 
     /**
