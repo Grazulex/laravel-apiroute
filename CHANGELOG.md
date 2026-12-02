@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.7.0](https://github.com/Grazulex/laravel-apiroute/releases/tag/v2.7.0) (2026-12-02)
+
+### Security
+
+- Middleware set on a version after its declaration (`ApiRoute::version(...)->middleware([...])`) is now applied to the version routes. See [GHSA-48f6-grm2-rj57](https://github.com/Grazulex/laravel-apiroute/security/advisories/GHSA-48f6-grm2-rj57).
+- The sunset rejection and the per-version rate limit also apply to the version that owns the matched route, not only to the version the client asked for. See [GHSA-v8m8-gvhr-jm83](https://github.com/Grazulex/laravel-apiroute/security/advisories/GHSA-v8m8-gvhr-jm83).
+- Usage statistics record route templates (`api/v1/users/{id}`) instead of raw paths.
+- The `successor-version` link always stays on the application domain.
+
+### Fixed
+
+- `?api_version[]=…` is ignored (default version) instead of causing a 500 error.
+
+### Upgrade notes
+
+- Routes of a version declared with fluent middleware now run it: anonymous calls that used to pass may get 401/403.
+- With non-URI strategies, a route owned by a sunset version answers 410 whatever version is requested.
+
 ## [2.3.0](https://github.com/Grazulex/laravel-apiroute/releases/tag/v2.3.0) (2026-10-08)
 
 ### Changed
