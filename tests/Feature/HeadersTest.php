@@ -75,3 +75,21 @@ test('headers can be disabled', function (): void {
     expect($response->headers->has('X-API-Version'))->toBeFalse();
     expect($response->headers->has('Deprecation'))->toBeFalse();
 });
+
+test('successor link stays on the application host whatever the request path', function (): void {
+    config(['apiroute.strategies.uri.prefix' => '']);
+
+    ApiRoute::version('v1', function (): void {
+        Route::get('users', fn () => response()->json(['ok' => true]));
+    })->deprecated('2025-01-01')->setSuccessor('v2');
+
+    ApiRoute::version('v2', function (): void {
+        Route::get('users', fn () => response()->json(['ok' => true]));
+    });
+
+    $response = $this->call('GET', 'http://localhost/https://evil.example/v1');
+
+    expect($response->headers->get('Link'))->toBe('<http://localhost/https://evil.example/v2>; rel="successor-version"');
+
+    $this->get('/v1/users')->assertHeader('Link', '<http://localhost/v2/users>; rel="successor-version"');
+});

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Grazulex\ApiRoute\Middleware;
 
 use Closure;
+use Grazulex\ApiRoute\ApiRouteManager;
 use Grazulex\ApiRoute\VersionDefinition;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
@@ -13,48 +14,80 @@ use Symfony\Component\HttpFoundation\Response;
 
 class RateLimitApiVersion
 {
+    private readonly ApiRouteManager $manager;
+
     public function __construct(
-        private readonly RateLimiter $limiter
-    ) {}
+        private readonly RateLimiter $limiter,
+        ?ApiRouteManager $manager = null
+    ) {
+        $this->manager = $manager ?? app(ApiRouteManager::class);
+    }
 
     /**
      * @param  Closure(Request): Response  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        /** @var VersionDefinition|null $version */
-        $version = $request->attributes->get('api_version_definition');
+        /** @var array<string, array{key: string, max: int}> $limits */
+        $limits = [];
 
-        if ($version === null) {
+        // Limit of the requested version, and of the version owning the
+        // matched route: the requested version is chosen by the client and,
+        // under the header/query/accept strategies, switching it must not
+        // escape the limit of the code that actually runs.
+        foreach ([$request->attributes->get('api_version_definition'), $this->manager->routeVersion($request)] as $version) {
+            if (! $version instanceof VersionDefinition || isset($limits[$version->name()])) {
+                continue;
+            }
+
+            $maxAttempts = $version->rateLimit_();
+
+            if ($maxAttempts === null) {
+                continue;
+            }
+
+            $limits[$version->name()] = [
+                'key' => $this->resolveRequestSignature($request, $version),
+                'max' => $maxAttempts,
+            ];
+        }
+
+        if ($limits === []) {
             return $next($request);
         }
 
-        $maxAttempts = $version->rateLimit_();
+        foreach ($limits as $limit) {
+            if ($this->limiter->tooManyAttempts($limit['key'], $limit['max'])) {
+                $retryAfter = $this->limiter->availableIn($limit['key']);
 
-        if ($maxAttempts === null) {
-            return $next($request);
+                throw new ThrottleRequestsException(
+                    message: 'Too Many Attempts.',
+                    headers: $this->getHeaders($limit['max'], 0, $retryAfter)
+                );
+            }
         }
 
-        $key = $this->resolveRequestSignature($request, $version);
-
-        if ($this->limiter->tooManyAttempts($key, $maxAttempts)) {
-            $retryAfter = $this->limiter->availableIn($key);
-
-            throw new ThrottleRequestsException(
-                message: 'Too Many Attempts.',
-                headers: $this->getHeaders($maxAttempts, 0, $retryAfter)
-            );
+        foreach ($limits as $limit) {
+            $this->limiter->hit($limit['key'], 60);
         }
-
-        $this->limiter->hit($key, 60);
 
         $response = $next($request);
 
-        return $this->addHeaders(
-            $response,
-            $maxAttempts,
-            $this->calculateRemainingAttempts($key, $maxAttempts)
-        );
+        // Report the most restrictive limit
+        $reported = null;
+        $remaining = PHP_INT_MAX;
+
+        foreach ($limits as $limit) {
+            $left = $this->calculateRemainingAttempts($limit['key'], $limit['max']);
+
+            if ($reported === null || $left < $remaining) {
+                $reported = $limit;
+                $remaining = $left;
+            }
+        }
+
+        /** @var array{key: string, max: int} $reported */
+        return $this->addHeaders($response, $reported['max'], $remaining);
     }
 
     private function resolveRequestSignature(Request $request, VersionDefinition $version): string

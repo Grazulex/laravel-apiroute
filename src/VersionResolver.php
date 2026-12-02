@@ -81,8 +81,10 @@ class VersionResolver implements VersionResolverInterface
         /** @var string $paramName */
         $paramName = config('apiroute.strategies.query.parameter', 'api_version');
 
-        /** @var string|null */
-        return $request->query($paramName);
+        $value = $request->query($paramName);
+
+        // ?api_version[]=... is not a version
+        return is_string($value) ? $value : null;
     }
 
     private function resolveFromAccept(Request $request): ?string

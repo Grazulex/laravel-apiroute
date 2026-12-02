@@ -8,12 +8,18 @@ use Closure;
 use Grazulex\ApiRoute\Contracts\VersionResolverInterface;
 use Grazulex\ApiRoute\Events\VersionCreated;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
 class ApiRouteManager
 {
+    /**
+     * Route action key holding the name of the version that registered the route.
+     */
+    public const ROUTE_VERSION_KEY = 'apiroute_version';
+
     /** @var Collection<string, VersionDefinition> */
     private Collection $versions;
 
@@ -130,6 +136,26 @@ class ApiRouteManager
     }
 
     /**
+     * Get the version that registered the route matched by the request.
+     *
+     * Under the header, query and accept strategies the requested version is
+     * chosen by the client and may differ from the version owning the route
+     * that actually runs; lifecycle rules must also apply to the latter.
+     */
+    public function routeVersion(Request $request): ?VersionDefinition
+    {
+        $route = $request->route();
+
+        if (! $route instanceof RoutingRoute) {
+            return null;
+        }
+
+        $name = $route->getAction(self::ROUTE_VERSION_KEY);
+
+        return is_string($name) ? $this->getVersion($name) : null;
+    }
+
+    /**
      * Check if a version exists.
      */
     public function hasVersion(string $version): bool
@@ -221,12 +247,18 @@ class ApiRouteManager
      */
     private function registerRoutesForDomain(VersionDefinition $definition, string $prefix, ?string $domain, bool $isPrimaryDomain = true): void
     {
-        $routeGroup = Route::prefix($prefix)
-            ->middleware($this->getMiddleware($definition));
+        // The owning version is stored on every route so that lifecycle rules
+        // (sunset, rate limit) and middleware added later can be applied to
+        // the version that really handles the request.
+        $attributes = [
+            'prefix' => $prefix,
+            'middleware' => $this->getMiddleware($definition),
+            self::ROUTE_VERSION_KEY => $definition->name(),
+        ];
 
         // Apply domain if configured (for subdomain-based routing)
         if ($domain !== null && $domain !== '') {
-            $routeGroup->domain($domain);
+            $attributes['domain'] = $domain;
         }
 
         // Apply route name prefix if defined
@@ -240,10 +272,12 @@ class ApiRouteManager
         }
 
         if ($routeName !== null) {
-            $routeGroup->name($routeName);
+            $attributes['as'] = $routeName;
         }
 
-        $routeGroup->group($definition->routes());
+        Route::group($attributes, $definition->routes());
+
+        $definition->markRoutesRegistered();
     }
 
     /**

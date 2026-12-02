@@ -250,3 +250,18 @@ test('api:stats --consumers warns when the driver does not support it', function
         ->expectsOutputToContain('does not support per-consumer statistics')
         ->assertSuccessful();
 });
+
+test('usage statistics record the route template, not the raw path', function (): void {
+    ApiRoute::version('v1', function (): void {
+        Route::get('password/reset/{token}', fn () => response()->json(['ok' => true]));
+    });
+
+    for ($i = 0; $i < 5; $i++) {
+        $this->get('/api/v1/password/reset/secret-token-' . $i)->assertOk();
+    }
+
+    $rows = DB::table('api_version_stats')->get();
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows[0]->endpoint)->toBe('api/v1/password/reset/{token}');
+});
